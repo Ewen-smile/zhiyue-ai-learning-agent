@@ -35,3 +35,9 @@ backup_before_v*/
 *.log
 .idea/
 .vscode/
+
+# Local evaluation outputs and recording artifacts
+evaluation_reports/
+tests/evaluation_reports/
+record_zhiyue.py
+__MACOSX/

@@ -124,6 +124,11 @@ async def respond(message:str,slug:str):
                 '不得把没有经过测验的学习模块说成“已掌握”；不得编造成绩、学习时长。'
                 '根据学员具体提问调整解释角度、例子和互动方式，通常在回答后用一个有价值的追问。'
                 '无需强制重复预设教学话术；用户问非本课内容时可以实事求是回答并引导其回到路径。'
+                '当用户要求练习、测试或暂不提供答案时，只输出题目和作答要求。'
+                '不得在题干之外的提示、示例或作答格式中泄露正确答案，包括部分答案。'
+                '作答格式应使用空白占位符，不得填写正确选项。'
+                '用户提交答案后再进行评价、纠错和知识讲解。'
+                '当用户明确要求查看答案时，才可以直接提供答案及解析。'
                 '不输出模型密钥。通常回答不超过350汉字。'),
             model=OpenAIChatCompletionsModel(model=MODEL,openai_client=_client()),
             tools=[get_learning_profile,get_lesson_content,save_learning_note])
@@ -204,23 +209,58 @@ class GradeResult(BaseModel):
 
 
 async def grade(lesson:dict,spec:dict,choice:str,answer:str):
-    raw=await _json_model('''你是专业、温和的中文学习测评员，按给定参考答案和评价点评分。
+    system='''你是专业、温和的中文学习测评员，按给定参考答案和评价点评分。
 单选题由程序评分（40 分），你只能评分简答题（0–60 分）。
 只返回 JSON 对象且必须包含这些字段：
 {"short_answer_score":42,"concept":70,"flow":65,"application":75,"concept_label":"概念理解","flow_label":"关键步骤","application_label":"实践应用","summary":"总结","good":"已理解的内容","improve":"遗漏和纠错建议","next":"下一步复习建议","weak_points":["具体薄弱点"]}。
 对非空但答非所问的答案应低分；不要编造用户做过的其他测验或学习时长。三维评分范围 0-100，必须针对当前主题填写三维名称，禁止套用“工具调用”等其他课程的维度。
 评分必须严格按照参考要点，答得完整才给高分。只有影响理解的实际缺失才放 weak_points。
 若简答题获得60分，不得返回任何 weak_points；可以在 improve 写额外拓展建议而不是薄弱点。
-如果作答足以获得满分，summary 不得同时声称知识点不完整。''',
-        {'topic':lesson['title'],'course_core':lesson['core'], 'short_question':spec['short_question'],
+如果作答足以获得满分，summary 不得同时声称知识点不完整。'''
+    payload={'topic':lesson['title'],'course_core':lesson['core'], 'short_question':spec['short_question'],
          'reference_answer':spec['reference_answer'],'key_points':spec['key_points'],
-         'student_answer':answer})
-    v=GradeResult.model_validate(raw)
+         'student_answer':answer}
+
+    from pydantic import ValidationError
+    import logging
+
+    system += """
+输出必须符合以下约束：
+short_answer_score 为0至60的整数；
+concept、flow、application 为0至100的整数；
+三个维度名称长度为2至18字符；
+summary 长度为5至240字符；
+good、improve、next 长度为4至240字符；
+weak_points 为字符串数组，最多6项。
+如果完全答非所问，good 应如实说明未体现相关知识，
+不得为了满足字段要求编造正确内容。
+"""
+
+    for attempt in range(2):
+        try:
+            raw = await _json_model(system, payload)
+            v = GradeResult.model_validate(raw)
+            break
+        except ValueError as e:
+            details = [
+                (item["loc"], item["type"])
+                for item in e.errors()
+            ] if isinstance(e, ValidationError) else type(e).__name__
+            logging.getLogger(__name__).warning(
+                "评分输出校验失败: %s", details
+            )
+            if attempt == 1:
+                raise
+            system += (
+                "\\n上次输出校验失败，请严格按照字段要求重新生成。"
+                + str(details)
+            )
+
     mcq_correct=choice==spec['correct']
     total=(40 if mcq_correct else 0)+v.short_answer_score
     # A perfect answer is never simultaneously diagnosed as deficient.
     weak=[x.strip() for x in v.weak_points if isinstance(x,str) and x.strip()]
-    if total==100: weak=[]
+    if v.short_answer_score==60: weak=[]
     elif total<80 and not weak: weak=['本次简答题未达到掌握标准，建议对照参考答案复习关键要点']
     if not mcq_correct and '单选题核心概念有误' not in weak:weak.insert(0,'单选题核心概念有误')
     mastered=total>=80 and not weak

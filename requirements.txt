@@ -1,6 +1,8 @@
+# Python 3.12 recommended (matches the evaluated environment).
 fastapi>=0.110,<1
 uvicorn>=0.29,<1
 httpx>=0.27,<1
 pydantic>=2.5,<3
-# Optional: for the documented one-agent SDK path, install separately:
-# openai-agents>=0.3
+# SDK and client versions from the existing .venv312 environment.
+openai-agents==0.24.0
+openai==3.46.0

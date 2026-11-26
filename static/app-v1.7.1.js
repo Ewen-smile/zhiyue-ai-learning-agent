@@ -30,8 +30,8 @@
       el.textContent='! AI 连接失败';
       el.title='模型请求失败，请检查服务器终端中的报错';
     }else{
-      el.textContent='○ 规则演示';
-      el.title='当前未连接真实模型，回答由本地规则生成';
+      el.textContent='○ AI 未连接';
+      el.title='当前未连接真实模型，请配置 API Key 后使用 AI 辅导';
     }
   }
   function updateChatDisclaimer(mode, toolCount=null){
@@ -44,7 +44,7 @@
     }else if(mode==='error'){
       el.textContent='AI 模型连接异常 · 请检查后端报错，勿将密钥发给他人';
     }else{
-      el.textContent='规则演示模式 · 当前回答不来自实时大模型';
+      el.textContent='AI 未连接 · 配置 API Key 后可使用真实智能辅导';
     }
   }
 
